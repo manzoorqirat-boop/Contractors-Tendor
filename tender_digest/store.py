@@ -1218,6 +1218,12 @@ class SeenStore:
             self.db.execute("DELETE FROM reminders_sent WHERE at < date(?, '-90 day')", (at[:10],))
             self.db.commit()
 
+    def reminders_release(self, keys: list[str]) -> None:
+        """Gives back reminders that were claimed but could not be sent, so the next try sends them."""
+        with self.lock:
+            self.db.executemany("DELETE FROM reminders_sent WHERE key = ?", [(k,) for k in keys])
+            self.db.commit()
+
     def ping(self) -> None:
         """Raises when the database cannot be read."""
         with self.lock:

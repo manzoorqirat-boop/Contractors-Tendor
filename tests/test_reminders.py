@@ -1,4 +1,5 @@
 """Deadline reminders: when they are due (once each), what they say, the webhook, and the calendar feed."""
+import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
@@ -218,6 +219,35 @@ def test_a_failed_send_is_retried_later_not_every_half_minute(ctx):
     assert ctx.manager.send_reminders(now + timedelta(minutes=11)) == 1
 
 
+def test_a_database_that_cannot_record_the_reminder_never_sends_it_twice(ctx):
+    b, now = start_bid(ctx)
+    now = now.replace(hour=12, minute=0)
+    ctx.manager.bids.update(b["id"], {"closing": iso(now + timedelta(hours=20))}, now)
+    real = ctx.store.reminders_mark
+
+    def full(*a, **k):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    ctx.store.reminders_mark = full
+    for minute in range(4):  # the scheduler ticks every half minute
+        with pytest.raises(sqlite3.OperationalError):
+            ctx.manager.send_reminders(now + timedelta(minutes=minute))
+    assert ctx.sender.calls == []  # nothing went out while it could not be recorded
+    ctx.store.reminders_mark = real
+    assert ctx.manager.send_reminders(now + timedelta(minutes=5)) == 1 and len(ctx.sender.calls) == 1
+
+
+def test_a_failed_send_gives_the_reminder_back(ctx):
+    b, now = start_bid(ctx)
+    now = now.replace(hour=12, minute=0)
+    ctx.manager.bids.update(b["id"], {"closing": iso(now + timedelta(hours=20))}, now)
+    real = ctx.manager.sender
+    ctx.manager.sender = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Brevo is down"))
+    assert ctx.manager.send_reminders(now) == 0 and ctx.store.reminders_sent() == set()
+    ctx.manager.sender = real
+    assert ctx.manager.send_reminders(now + timedelta(minutes=11)) == 1
+
+
 def test_the_webhook_gets_the_reminder_too(ctx, monkeypatch):
     posted = []
     monkeypatch.setattr(reminders, "post_webhook", lambda url, text, items=None, **k: posted.append((url, text, len(items or []))))
@@ -280,3 +310,13 @@ def test_only_admins_manage_the_calendar_and_webhook(ctx):
     assert bob.post("/api/settings/test-webhook", json={"url": "https://hooks.example.com/x"}).status_code == 403
     assert owner.post("/api/settings/test-webhook", json={}).status_code == 422          # nothing typed and nothing saved
     assert owner.post("/api/settings/test-webhook", json={"url": "http://hooks.example.com"}).status_code == 502
+
+
+def test_a_full_disk_says_so_instead_of_request_failed_500(ctx, monkeypatch):
+    def full(*a, **k):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(ctx.store, "session_start", full)
+    client = TestClient(ctx.app, raise_server_exceptions=False)
+    r = client.post("/api/login", json={"username": "", "password": PASSWORD})
+    assert r.status_code == 503 and "full" in r.json()["detail"]
