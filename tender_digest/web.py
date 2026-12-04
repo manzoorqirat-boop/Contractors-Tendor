@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -579,6 +580,14 @@ def create_app(config: AppConfig, env: Settings, store: SeenStore, manager: RunM
         if e.field:
             body["field"] = e.field
         return JSONResponse(body, status_code=e.status_code, headers=getattr(e, "headers", None))
+
+    @app.exception_handler(sqlite3.Error)
+    async def database_trouble(request: Request, e: sqlite3.Error) -> JSONResponse:
+        """A database that cannot be written (volume full, file locked) used to show only "Request failed 500". Say what is wrong, and log it."""
+        log.error("database error on %s %s: %s", request.method, request.url.path, e)
+        full = "full" in str(e).lower() or "readonly" in str(e).lower().replace(" ", "")
+        return JSONResponse({"detail": ("The server's storage is full or read-only, so nothing can be saved. Free space on the Railway volume, then try again."
+                                        if full else "The database is busy or unavailable. Wait a moment and try again.")}, status_code=503)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):

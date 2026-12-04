@@ -93,6 +93,10 @@ class RunManager:
         failed_at = saved.get("reminder_failed")  # after a failure, wait before trying again; after a success there is no wait
         if failed_at and now - datetime.fromisoformat(failed_at) < self.REMINDER_RETRY:
             return 0
+        at = now.isoformat(timespec="seconds")
+        # Claim the reminders BEFORE sending. If the claim cannot be written (disk full, database locked) nothing goes out, so the same
+        # email can never be sent again every half minute. A failed send gives the claim back, so it is retried later.
+        self.store.reminders_mark(handled, at)
         subject, html_body, text = reminders.build_message(fire, app_url)
         ok = False
         if by_mail:
@@ -108,11 +112,17 @@ class RunManager:
             except reminders.WebhookError as e:
                 log.warning("reminder webhook failed: %s", e)
         if ok:
-            self.store.reminders_mark(handled, now.isoformat(timespec="seconds"))
             if failed_at:
-                self.store.put_settings({"reminder_failed": None})
+                try:
+                    self.store.put_settings({"reminder_failed": None})
+                except Exception:
+                    log.exception("could not clear the reminder failure note")
             return len(fire)
-        self.store.put_settings({"reminder_failed": now.isoformat(timespec="seconds")})
+        try:
+            self.store.reminders_release(handled)
+            self.store.put_settings({"reminder_failed": at})
+        except Exception:
+            log.exception("could not give back the reminders after a failed send")
         return 0
 
     def _say(self, run_id: int, message: str) -> None:
