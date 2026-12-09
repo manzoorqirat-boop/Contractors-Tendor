@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import os
 import re
 import socket
 import time
@@ -249,6 +250,13 @@ def _bare_host(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
+def apply_portal_proxy(http: requests.Session) -> None:
+    """PORTAL_PROXY (an http or https proxy URL) routes portal reads only. Many government portals refuse addresses outside India."""
+    url = os.environ.get("PORTAL_PROXY", "").strip()
+    if url:
+        http.proxies.update({"http": url, "https": url})
+
+
 class GepnicClient:
     """One polite session against one portal. A portal that is down raises PortalError and is skipped for the day."""
 
@@ -257,6 +265,8 @@ class GepnicClient:
         self.delay = delay
         self.timeout = timeout
         self.http = session or requests.Session()
+        if session is None:
+            apply_portal_proxy(self.http)
         self.http.headers.setdefault("User-Agent", USER_AGENT)
         self._last = 0.0
         self._host = _bare_host(self.base)

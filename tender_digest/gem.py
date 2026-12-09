@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from .gepnic import USER_AGENT, PortalError, Tender, _bare_host, classify_page, is_public_host
+from .gepnic import USER_AGENT, PortalError, Tender, _bare_host, apply_portal_proxy, classify_page, is_public_host
 
 HOST = "bidplus.gem.gov.in"
 IST = ZoneInfo("Asia/Kolkata")
@@ -94,6 +94,8 @@ class GemClient:
         self.delay = max(delay, 1.0)  # GeM is a busy public service: never faster than one request a second
         self.timeout = timeout
         self.http = session or requests.Session()
+        if session is None:
+            apply_portal_proxy(self.http)
         self.http.headers.setdefault("User-Agent", USER_AGENT)
         self._last = 0.0
         self._token = ""

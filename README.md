@@ -249,6 +249,7 @@ the scheduler and the "one run at a time" lock live inside the process.
 | `TZ_NAME` | Optional | Default `Asia/Kolkata`. |
 | `SESSION_IDLE_HOURS` | Optional | Default `24`. A login unused for this long ends. Logins always end after 7 days. |
 | `TRUSTED_PROXY_HOPS` | Optional | Default `1` (Railway). How many proxies sit in front of the app; the caller's address is taken that many entries from the END of `X-Forwarded-For`. `0` ignores the header. |
+| `PORTAL_PROXY` | Optional | An `http://user:pass@host:port` proxy used only to read tender portals. Many government portals refuse addresses outside India, so use an Indian proxy or static-IP service. Not set: portals are reached directly. |
 | `AI_MAX_CALLS_PER_DAY` | Optional | Default `300`. Most AI requests people can start from the page in a day (`0` = no limit). Cached answers cost nothing. Settings > AI shows today's count. The daily run's labelling has its own cap, `AI_MAX_PER_RUN`. |
 | `AI_MAX_CALLS_PER_MINUTE` | Optional | Default `20` (`0` = no limit). |
 | `BACKUP_KEEP_DAYS` | Optional | Default `7`. How many days of automatic database copies to keep on the volume. |
