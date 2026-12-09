@@ -23,7 +23,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import access, accounts, ai, appsettings, coverage, events, health, letters, offsite, sealing, tokens
+from . import access, accounts, ai, appsettings, coverage, events, health, letters, offsite, portalproxy, sealing, tokens
 
 # Names that moved to api_common.py, or are no longer used in this file, but that other code (and the tests) still reach as web.<name>.
 # "x as x" is the explicit re-export form: it is kept by the import sorter and the unused-import check.
@@ -504,6 +504,8 @@ def create_app(config: AppConfig, env: Settings, store: SeenStore, manager: RunM
     storage_note = storage_warning(env.state_path)
     if storage_note:
         log.warning(storage_note)
+    if portalproxy.describe():
+        log.info("portal requests go through the proxy %s", portalproxy.describe())
     probe = prober or access.probe
     deep_probe = deep_prober or coverage.deep_probe
     builtin_keys = {p.key for p in env.portals}

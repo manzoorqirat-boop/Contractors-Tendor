@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import os
 import re
 import socket
 import time
@@ -18,6 +17,8 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
+
+from . import portalproxy
 
 log = logging.getLogger("tender_digest.gepnic")
 
@@ -250,13 +251,6 @@ def _bare_host(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
-def apply_portal_proxy(http: requests.Session) -> None:
-    """PORTAL_PROXY (an http or https proxy URL) routes portal reads only. Many government portals refuse addresses outside India."""
-    url = os.environ.get("PORTAL_PROXY", "").strip()
-    if url:
-        http.proxies.update({"http": url, "https": url})
-
-
 class GepnicClient:
     """One polite session against one portal. A portal that is down raises PortalError and is skipped for the day."""
 
@@ -264,9 +258,7 @@ class GepnicClient:
         self.base = base_url.rstrip("/")
         self.delay = delay
         self.timeout = timeout
-        self.http = session or requests.Session()
-        if session is None:
-            apply_portal_proxy(self.http)
+        self.http = session or portalproxy.apply(requests.Session())
         self.http.headers.setdefault("User-Agent", USER_AGENT)
         self._last = 0.0
         self._host = _bare_host(self.base)
@@ -317,7 +309,7 @@ class GepnicClient:
                 if status == 401:
                     raise PortalError("the portal asks for a login (HTTP 401)", "login")
                 if status == 403:
-                    raise PortalError("the portal refuses this server (HTTP 403), often because it blocks data-centre addresses", "blocked")
+                    raise PortalError("the portal refuses this server (HTTP 403), often because it blocks addresses outside India: set PORTAL_PROXY to an Indian proxy", "blocked")
                 if status == 404:
                     raise PortalError("that page does not exist on this portal (HTTP 404): wrong address or different software", "different_software")
                 last = PortalError(f"HTTP {status} from {url[:80]}", "unreachable")
@@ -327,7 +319,7 @@ class GepnicClient:
                 last = e
             except requests.RequestException as e:
                 self._last = time.monotonic()
-                last = PortalError(str(e)[:200], "unreachable")
+                last = PortalError(portalproxy.redact(str(e))[:200], "unreachable")
             time.sleep(min(2 ** attempt * 2, 10) if attempt + 1 < attempts else 0)
         raise last or PortalError("no answer", "unreachable")
 
@@ -390,7 +382,7 @@ class GepnicClient:
             r = self._request(urljoin(self.base + "/", href.replace("&amp;", "&")), stream=True)
             self._last = time.monotonic()
         except requests.RequestException as e:
-            raise PortalError(str(e)[:200], "unreachable") from None
+            raise PortalError(portalproxy.redact(str(e))[:200], "unreachable") from None
         if r.status_code != 200:
             raise PortalError(f"HTTP {r.status_code} on the document link", "blocked" if r.status_code in (401, 403) else "unreachable")
         data = r.raw.read(max_bytes + 1, decode_content=True) if hasattr(r, "raw") else r.content[: max_bytes + 1]

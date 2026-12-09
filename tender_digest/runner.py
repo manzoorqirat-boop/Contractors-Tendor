@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import ai, alerts, appsettings, collector, digest, health, mailer, reminders
+from . import ai, alerts, appsettings, collector, digest, health, mailer, portalproxy, reminders
 from .bids import BidBook
 from .config import Settings
 from .money import MoneyBook
@@ -134,7 +134,7 @@ class RunManager:
         say = lambda m: self._say(run_id, m)  # noqa: E731
         try:
             now = local_now(self.tz_name)
-            say(f"Started ({', '.join(p.name for p in settings.portals)})")
+            say(f"Started ({', '.join(p.name for p in settings.portals)})" + (f", portals read through {portalproxy.describe()}" if portalproxy.describe() else ""))
             tracked = self.bids.watch_keys()
             watched = {"changes": 0}
 
