@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from . import portalproxy
 from .gepnic import USER_AGENT, PortalError, Tender, _bare_host, classify_page, is_public_host
 
 HOST = "bidplus.gem.gov.in"
@@ -93,7 +94,7 @@ class GemClient:
         self.base = f"https://{HOST}"
         self.delay = max(delay, 1.0)  # GeM is a busy public service: never faster than one request a second
         self.timeout = timeout
-        self.http = session or requests.Session()
+        self.http = session or portalproxy.apply(requests.Session())
         self.http.headers.setdefault("User-Agent", USER_AGENT)
         self._last = 0.0
         self._token = ""
@@ -121,7 +122,7 @@ class GemClient:
         try:
             r = self.http.request(method, url, timeout=self.timeout, allow_redirects=False, **kw)
         except requests.RequestException as e:
-            raise PortalError(str(e)[:200], "unreachable") from None
+            raise PortalError(portalproxy.redact(str(e))[:200], "unreachable") from None
         finally:
             self._last = time.monotonic()
         if r.status_code in (301, 302, 303, 307, 308):
