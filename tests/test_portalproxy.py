@@ -1,8 +1,8 @@
 """PORTAL_PROXY: an optional (Indian) proxy for reading the tender portals, and only for them."""
 import requests
 
-from tender_digest import gem, portalproxy
-from tender_digest.gepnic import GepnicClient
+from tender_digest import access, gem, portalproxy
+from tender_digest.gepnic import GepnicClient, PortalError, classify_page
 
 PROXY = "http://user1:s3cret@in-proxy.example.com:8080"
 
@@ -78,3 +78,61 @@ def test_requests_really_go_to_the_proxy(monkeypatch):
     t.join(5)
     server.close()
     assert seen and seen[0].startswith("CONNECT mahatenders.gov.in:443")
+
+
+# ---- the portal's "more than one IP address during the session" answer ---------------------------------------------------------------
+
+SESSION_PAGE = ("<html><body><table><tr><td>Error</td></tr><tr><td>Your session in the client area has expired. A session will time out after 20 minutes of inactivity."
+                " You may have more than one Network and the network returns more than one IP address during the session. Please check your IP address.</td></tr></table></body></html>")
+GOOD_PAGE = "<html><body>" + "<p>department list</p>" * 400 + "</body></html>"
+
+
+class _Cookies:
+    def __init__(self):
+        self.cleared = 0
+
+    def clear(self):
+        self.cleared += 1
+
+
+class _Reply:
+    def __init__(self, text):
+        self.status_code, self.text, self.headers, self.url, self.history = 200, text, {}, "https://mahatenders.gov.in/nicgep/app", []
+
+
+class _Scripted:
+    """A portal that answers from a list, one page per request."""
+
+    def __init__(self, pages):
+        self.pages, self.headers, self.cookies = list(pages), {}, _Cookies()
+
+    def get(self, url, **kw):
+        return _Reply(self.pages.pop(0))
+
+
+def test_the_portal_saying_the_address_changed_is_named_plainly(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client = GepnicClient("https://mahatenders.gov.in/nicgep", delay=0, session=_Scripted([SESSION_PAGE] * 3))
+    try:
+        client.organisations()
+        raise AssertionError("should have raised")
+    except PortalError as e:
+        assert e.kind == "session_ip" and "more than one" in str(e) and "PORTAL_PROXY" in str(e)
+    assert client.http.cookies.cleared == 3            # every retry began a fresh visit
+
+
+def test_a_visit_that_recovers_on_retry_is_read(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client = GepnicClient("https://mahatenders.gov.in/nicgep", delay=0, session=_Scripted([SESSION_PAGE, GOOD_PAGE]))
+    assert client._get("app?page=x") == GOOD_PAGE
+
+
+def test_the_page_kind_is_recognised():
+    assert classify_page(SESSION_PAGE) == "session_ip"
+    assert access.describe("session_ip")["manual"] and "fixed" in access.describe("session_ip")["advice"]
+
+
+def test_portal_connections_use_ipv4_only():
+    s = portalproxy.apply(requests.Session(), {})
+    adapter = s.get_adapter("https://mahatenders.gov.in")
+    assert adapter.poolmanager.connection_pool_kw.get("source_address") == ("0.0.0.0", 0)

@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from urllib.parse import urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
 
 log = logging.getLogger(__name__)
 
@@ -51,8 +52,16 @@ def redact(text: str, environ: Mapping[str, str] | None = None) -> str:
     return text
 
 
+class _IPv4Adapter(HTTPAdapter):
+    """Connects over IPv4 only. A portal that ties a visit to one address would see IPv6 on one connection and IPv4 on the next as two different visitors."""
+
+    def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **kwargs: object) -> None:
+        super().init_poolmanager(connections, maxsize, block, source_address=("0.0.0.0", 0), **kwargs)
+
+
 def apply(session: requests.Session, environ: Mapping[str, str] | None = None) -> requests.Session:
-    """Sends this session's requests through the portal proxy, if one is set. Without one the session is left exactly as it was."""
+    """Portal sessions connect over IPv4 only and, when PORTAL_PROXY is set, go through that proxy."""
+    session.mount("https://", _IPv4Adapter())
     raw = proxy_url(environ)
     if raw:
         session.trust_env = False   # HTTP(S)_PROXY from the environment must not override the portal proxy
