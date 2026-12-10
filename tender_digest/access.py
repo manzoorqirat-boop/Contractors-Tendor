@@ -20,11 +20,12 @@ KINDS: dict[str, tuple[str, str]] = {
     "login": ("Login needed", f"Its tender lists need an account. {MANUAL_STEP}"),
     "otp": ("OTP login needed", f"Its tender lists need a mobile OTP, which only you can enter. {MANUAL_STEP}"),
     "blocked": ("Refuses this server", f"The portal refuses requests from this server (often it blocks data-centre addresses). If it opens in your browser, {MANUAL_STEP[0].lower()}{MANUAL_STEP[1:]}"),
+    "session_ip": ("Session breaks on this server", "The portal ties each visit to one outgoing address and rejected it because this server's address changed between requests (a shared or rotating address, or IPv6 and IPv4 mixed). Set PORTAL_PROXY to a proxy with one fixed Indian address, or host the app where the outgoing address is fixed."),
     "different_software": ("Not readable by the app", f"This is not a portal type the app can read (or the address is wrong). {MANUAL_STEP}"),
     "unreachable": ("Not reachable", "It did not answer. This is often temporary: check again later. If it keeps failing, check it by hand."),
     "unknown": ("Not checked yet", "Press Check to find out whether the app can read it."),
 }
-NEEDS_MANUAL = {"captcha", "login", "otp", "blocked", "different_software", "unreachable"}
+NEEDS_MANUAL = {"captcha", "login", "otp", "blocked", "session_ip", "different_software", "unreachable"}
 
 
 def describe(kind: str) -> dict[str, Any]:

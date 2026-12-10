@@ -229,6 +229,9 @@ class PortalError(RuntimeError):
         self.kind = kind
 
 
+# What GePNIC answers (HTTP 200) when a visit is used from a second address, or has simply expired.
+_SESSION_LOST = re.compile(r"session in the client area has expired|more than one .{0,40}IP address|Stale Session", re.I)
+SESSION_IP_MESSAGE = "the portal rejected the visit because it saw this server use more than one outgoing address (its own words: \"the network returns more than one IP address during the session\")"
 _OTP = re.compile(r"\botp\b|one[\s-]?time[\s-]?(password|pin)|mobile\s+verification", re.I)
 _CAPTCHA = re.compile(r"captcha|enter the (text|characters) (shown|in the image)", re.I)
 _LOGIN = re.compile(r"type=[\"']?password|please (log ?in|sign ?in)|login (is )?required|user ?id.{0,40}password", re.I | re.S)
@@ -236,6 +239,8 @@ _LOGIN = re.compile(r"type=[\"']?password|please (log ?in|sign ?in)|login (is )?
 
 def classify_page(html: str) -> str:
     """Why a page that loaded fine has no department list. A guess from the page's wording, never a certainty."""
+    if _SESSION_LOST.search(html[:6000]) and len(html) < 6000:
+        return "session_ip"
     if _OTP.search(html):
         return "otp"
     if _CAPTCHA.search(html):
@@ -293,6 +298,7 @@ class GepnicClient:
 
     def _get(self, url: str, attempts: int = 3) -> str:
         last: PortalError | None = None
+        session_lost = False
         for attempt in range(attempts):
             wait = self.delay - (time.monotonic() - self._last)
             if wait > 0:
@@ -301,18 +307,23 @@ class GepnicClient:
                 response = self._request(urljoin(self.base + "/", url.replace("&amp;", "&")))
                 self._last = time.monotonic()
                 status = response.status_code
-                if status == 200 and "Stale Session" not in response.text[:3000]:
+                if status == 200 and _SESSION_LOST.search(response.text[:3000]) and len(response.text) < 6000:
+                    session_lost = True
+                    self.http.cookies.clear()  # start a fresh visit on the next try
+                    last = PortalError(SESSION_IP_MESSAGE, "unreachable")
+                elif status == 200:
                     final = str(getattr(response, "url", "") or "").lower()
                     if getattr(response, "history", None) and re.search(r"log-?in|signin|sso", final):
                         raise PortalError("the portal sent us to a login page: it needs an account", "login")
                     return response.text
-                if status == 401:
+                elif status == 401:
                     raise PortalError("the portal asks for a login (HTTP 401)", "login")
-                if status == 403:
+                elif status == 403:
                     raise PortalError("the portal refuses this server (HTTP 403), often because it blocks addresses outside India: set PORTAL_PROXY to an Indian proxy", "blocked")
-                if status == 404:
+                elif status == 404:
                     raise PortalError("that page does not exist on this portal (HTTP 404): wrong address or different software", "different_software")
-                last = PortalError(f"HTTP {status} from {url[:80]}", "unreachable")
+                else:
+                    last = PortalError(f"HTTP {status} from {url[:80]}", "unreachable")
             except PortalError as e:
                 if e.kind != "unreachable":
                     raise  # a permanent answer: retrying only annoys the portal
@@ -321,6 +332,8 @@ class GepnicClient:
                 self._last = time.monotonic()
                 last = PortalError(portalproxy.redact(str(e))[:200], "unreachable")
             time.sleep(min(2 ** attempt * 2, 10) if attempt + 1 < attempts else 0)
+        if session_lost and last is not None and str(last) == SESSION_IP_MESSAGE:
+            raise PortalError(SESSION_IP_MESSAGE + ". Use a proxy with one fixed Indian address (PORTAL_PROXY)", "session_ip")
         raise last or PortalError("no answer", "unreachable")
 
     def organisations(self, attempts: int = 3) -> list[tuple[str, int, str]]:
