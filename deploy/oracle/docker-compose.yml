@@ -1,0 +1,35 @@
+# TendAI on one Oracle Cloud VM: the app, and Caddy in front of it for automatic HTTPS.
+# Put this file, Caddyfile and .env in the same folder on the server, then:  docker compose up -d --build
+services:
+  tendai:
+    build:
+      context: ../..          # the repository root (where the Dockerfile is)
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      STATE_PATH: /data/tender_state.db
+      PORT: "8000"
+    volumes:
+      - tendai-data:/data      # database, BOQ catalogue, vault and daily copies
+    expose:
+      - "8000"                 # only Caddy can reach it; nothing is published on the internet directly
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - tendai
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      TENDAI_DOMAIN: ${TENDAI_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data       # the HTTPS certificates
+      - caddy-config:/config
+
+volumes:
+  tendai-data:
+  caddy-data:
+  caddy-config:
