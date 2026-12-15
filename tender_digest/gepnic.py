@@ -231,6 +231,9 @@ class PortalError(RuntimeError):
 
 # What GePNIC answers (HTTP 200) when a visit is used from a second address, or has simply expired.
 _SESSION_LOST = re.compile(r"session in the client area has expired|more than one .{0,40}IP address|Stale Session", re.I)
+# MahaTenders moved (version 1.09.24, September 2026) to NIC's new site, which asks a person for a captcha before it lists tenders.
+NEW_SITE_MARK = "nggepnic_home_service"
+NEW_SITE_MESSAGE = "this portal moved to NIC's new site version, which asks for a captcha before it lists tenders. The app does not get past captchas: check it by hand, or bring a tender in with Add a tender"
 SESSION_IP_MESSAGE = "the portal rejected the visit because it saw this server use more than one outgoing address (its own words: \"the network returns more than one IP address during the session\")"
 _OTP = re.compile(r"\botp\b|one[\s-]?time[\s-]?(password|pin)|mobile\s+verification", re.I)
 _CAPTCHA = re.compile(r"captcha|enter the (text|characters) (shown|in the image)", re.I)
@@ -239,6 +242,8 @@ _LOGIN = re.compile(r"type=[\"']?password|please (log ?in|sign ?in)|login (is )?
 
 def classify_page(html: str) -> str:
     """Why a page that loaded fine has no department list. A guess from the page's wording, never a certainty."""
+    if NEW_SITE_MARK in html:
+        return "captcha"
     if _SESSION_LOST.search(html[:6000]) and len(html) < 6000:
         return "session_ip"
     if _OTP.search(html):
@@ -333,6 +338,12 @@ class GepnicClient:
                 last = PortalError(portalproxy.redact(str(e))[:200], "unreachable")
             time.sleep(min(2 ** attempt * 2, 10) if attempt + 1 < attempts else 0)
         if session_lost and last is not None and str(last) == SESSION_IP_MESSAGE:
+            try:   # is it really a changing address, or did the portal move to the new site that wants a captcha?
+                home = self._request(self.base + "/app")
+                if NEW_SITE_MARK in (getattr(home, "text", "") or ""):
+                    raise PortalError(NEW_SITE_MESSAGE, "captcha")
+            except requests.RequestException:
+                pass
             raise PortalError(SESSION_IP_MESSAGE + ". Use a proxy with one fixed Indian address (PORTAL_PROXY)", "session_ip")
         raise last or PortalError("no answer", "unreachable")
 
