@@ -11,7 +11,7 @@ tenders, and gives you:
 
 | Portal | Covers | Status |
 |---|---|---|
-| MahaTenders | Maharashtra: PWD, municipal corporations, Zilla Parishads, irrigation, housing | Working |
+| MahaTenders | Maharashtra: PWD, municipal corporations, Zilla Parishads, irrigation, housing | **Not readable since NIC's new site (version 1.09.24, September 2026)**: it asks for a captcha before it lists tenders, which the app does not get past. Check it by hand and use *Add a tender* |
 | Delhi e-Procurement | Delhi government | Working |
 | UP eTender | Uttar Pradesh | Working |
 | CPPP (eprocure.gov.in) | Central ministries, PSUs, institutes, border forces | Working |

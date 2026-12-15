@@ -112,7 +112,7 @@ class _Scripted:
 
 def test_the_portal_saying_the_address_changed_is_named_plainly(monkeypatch):
     monkeypatch.setattr("time.sleep", lambda s: None)
-    client = GepnicClient("https://mahatenders.gov.in/nicgep", delay=0, session=_Scripted([SESSION_PAGE] * 3))
+    client = GepnicClient("https://mahatenders.gov.in/nicgep", delay=0, session=_Scripted([SESSION_PAGE] * 3 + [GOOD_PAGE]))   # the old-style home page: a real address problem
     try:
         client.organisations()
         raise AssertionError("should have raised")
@@ -136,3 +136,17 @@ def test_portal_connections_use_ipv4_only():
     s = portalproxy.apply(requests.Session(), {})
     adapter = s.get_adapter("https://mahatenders.gov.in")
     assert adapter.poolmanager.connection_pool_kw.get("source_address") == ("0.0.0.0", 0)
+
+
+NEW_SITE_HOME = "<html><body><script>var warName = \"nggepnic_home_service/\";</script>" + "<p>User login</p>" * 400 + "</body></html>"
+
+
+def test_the_new_mahatenders_site_is_reported_as_a_captcha_not_an_address_problem(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client = GepnicClient("https://mahatenders.gov.in/nicgep", delay=0, session=_Scripted([SESSION_PAGE] * 3 + [NEW_SITE_HOME]))
+    try:
+        client.organisations()
+        raise AssertionError("should have raised")
+    except PortalError as e:
+        assert e.kind == "captcha" and "new site" in str(e) and "Add a tender" in str(e)
+    assert classify_page(NEW_SITE_HOME) == "captcha"
