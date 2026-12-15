@@ -233,6 +233,8 @@ class PortalError(RuntimeError):
 _SESSION_LOST = re.compile(r"session in the client area has expired|more than one .{0,40}IP address|Stale Session", re.I)
 # MahaTenders moved (version 1.09.24, September 2026) to NIC's new site, which asks a person for a captcha before it lists tenders.
 NEW_SITE_MARK = "nggepnic_home_service"
+CUT_OFF_MESSAGE = ("the portal closed the connection before answering, every time. Its firewall most likely refuses addresses outside India "
+                   "or data-centre addresses: set PORTAL_PROXY to an Indian proxy, or check it by hand")
 NEW_SITE_MESSAGE = "this portal moved to NIC's new site version, which asks for a captcha before it lists tenders. The app does not get past captchas: check it by hand, or bring a tender in with Add a tender"
 SESSION_IP_MESSAGE = "the portal rejected the visit because it saw this server use more than one outgoing address (its own words: \"the network returns more than one IP address during the session\")"
 _OTP = re.compile(r"\botp\b|one[\s-]?time[\s-]?(password|pin)|mobile\s+verification", re.I)
@@ -259,6 +261,13 @@ def _bare_host(url: str) -> str:
     """The host of an address, lower case, without a leading www. (a portal and its www. twin are the same site)."""
     host = (urlparse(url).hostname or "").lower()
     return host[4:] if host.startswith("www.") else host
+
+
+def _is_reset(error: Exception) -> bool:
+    """True when the connection was cut off with no answer (a reset or abort while connecting), as a firewall does."""
+    text = f"{type(error).__name__} {error}".lower()
+    return isinstance(error, requests.ConnectionError) and not isinstance(error, requests.Timeout) and any(
+        k in text for k in ("connectionreset", "connection reset", "connection aborted", "remotedisconnected", "connection was reset"))
 
 
 class GepnicClient:
@@ -304,6 +313,7 @@ class GepnicClient:
     def _get(self, url: str, attempts: int = 3) -> str:
         last: PortalError | None = None
         session_lost = False
+        resets = 0
         for attempt in range(attempts):
             wait = self.delay - (time.monotonic() - self._last)
             if wait > 0:
@@ -335,6 +345,7 @@ class GepnicClient:
                 last = e
             except requests.RequestException as e:
                 self._last = time.monotonic()
+                resets += 1 if _is_reset(e) else 0
                 last = PortalError(portalproxy.redact(str(e))[:200], "unreachable")
             time.sleep(min(2 ** attempt * 2, 10) if attempt + 1 < attempts else 0)
         if session_lost and last is not None and str(last) == SESSION_IP_MESSAGE:
@@ -345,6 +356,8 @@ class GepnicClient:
             except requests.RequestException:
                 pass
             raise PortalError(SESSION_IP_MESSAGE + ". Use a proxy with one fixed Indian address (PORTAL_PROXY)", "session_ip")
+        if resets == attempts:   # every try was cut off before the portal said anything: its firewall refuses this server
+            raise PortalError(CUT_OFF_MESSAGE, "blocked")
         raise last or PortalError("no answer", "unreachable")
 
     def organisations(self, attempts: int = 3) -> list[tuple[str, int, str]]:

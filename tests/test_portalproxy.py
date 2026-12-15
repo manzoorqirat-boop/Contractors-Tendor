@@ -150,3 +150,43 @@ def test_the_new_mahatenders_site_is_reported_as_a_captcha_not_an_address_proble
     except PortalError as e:
         assert e.kind == "captcha" and "new site" in str(e) and "Add a tender" in str(e)
     assert classify_page(NEW_SITE_HOME) == "captcha"
+
+
+class _Cutting(_Scripted):
+    """A portal firewall that drops the connection while it is being made."""
+
+    def get(self, url, **kw):
+        item = self.pages.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return _Reply(item)
+
+
+def _cut():
+    return requests.ConnectionError("('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))")
+
+
+def test_a_portal_that_cuts_every_connection_is_reported_as_refusing_this_server(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client = GepnicClient("https://govtprocurement.delhi.gov.in/nicgep", delay=0, session=_Cutting([_cut(), _cut(), _cut()]))
+    try:
+        client.organisations()
+        raise AssertionError("should have raised")
+    except PortalError as e:
+        assert e.kind == "blocked" and "PORTAL_PROXY" in str(e) and "before answering" in str(e)
+
+
+def test_one_cut_connection_followed_by_an_answer_is_still_read(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client = GepnicClient("https://govtprocurement.delhi.gov.in/nicgep", delay=0, session=_Cutting([_cut(), GOOD_PAGE]))
+    assert client._get("app?page=x") == GOOD_PAGE
+
+
+def test_a_timeout_is_not_taken_for_a_firewall(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    client = GepnicClient("https://govtprocurement.delhi.gov.in/nicgep", delay=0, session=_Cutting([requests.ConnectTimeout("slow")] * 3))
+    try:
+        client.organisations()
+        raise AssertionError("should have raised")
+    except PortalError as e:
+        assert e.kind == "unreachable"

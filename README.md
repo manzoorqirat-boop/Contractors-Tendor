@@ -12,9 +12,9 @@ tenders, and gives you:
 | Portal | Covers | Status |
 |---|---|---|
 | MahaTenders | Maharashtra: PWD, municipal corporations, Zilla Parishads, irrigation, housing | **Not readable since NIC's new site (version 1.09.24, September 2026)**: it asks for a captcha before it lists tenders, which the app does not get past. Check it by hand and use *Add a tender* |
-| Delhi e-Procurement | Delhi government | Working |
+| Delhi e-Procurement | Delhi government | Working from Indian addresses. Some hosting regions get the connection cut before any answer: use `PORTAL_PROXY` |
 | UP eTender | Uttar Pradesh | Working |
-| CPPP (eprocure.gov.in) | Central ministries, PSUs, institutes, border forces | Working |
+| CPPP (eprocure.gov.in) | Central ministries, PSUs, institutes, border forces | Working from Indian addresses. Some hosting regions get the connection cut before any answer: use `PORTAL_PROXY` |
 | CPWD e-tender | Central PWD | Not reachable from the build environment (403); see below |
 | IREPS (railways) | Indian Railways | Not possible: its tender search needs a mobile-OTP login |
 | Gujarat (nProcure) | Gujarat | Not reachable from the build environment; see below |
